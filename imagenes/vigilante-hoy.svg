@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 520">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00483d"/><stop offset="1" stop-color="#00866a"/></linearGradient>
+    <radialGradient id="l" cx=".85" cy=".1" r=".7"><stop offset="0" stop-color="#6fe8c6" stop-opacity=".35"/><stop offset="1" stop-color="#6fe8c6" stop-opacity="0"/></radialGradient>
+    <linearGradient id="sol" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe59a"/><stop offset="1" stop-color="#f4b94a"/></linearGradient>
+    <linearGradient id="piso" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0a5547"/><stop offset="1" stop-color="#03211c"/></linearGradient>
+  </defs>
+  <rect width="400" height="520" fill="url(#g)"/><rect width="400" height="520" fill="url(#l)"/>
+  <circle cx="338" cy="64" r="30" fill="url(#sol)" opacity=".95"/>
+  <!-- bitácora del día, arriba a la izquierda -->
+  <g transform="translate(34 44) rotate(-6)">
+    <rect width="150" height="170" rx="14" fill="#fff"/>
+    <rect x="48" y="-9" width="54" height="20" rx="7" fill="#00483d"/>
+    <rect x="18" y="28" width="66" height="9" rx="4.5" fill="#00574a"/>
+    <g fill="#cfe9e1"><rect x="40" y="56" width="92" height="7" rx="3.5"/><rect x="40" y="82" width="92" height="7" rx="3.5"/><rect x="40" y="108" width="92" height="7" rx="3.5"/><rect x="40" y="134" width="92" height="7" rx="3.5"/></g>
+    <g fill="none" stroke="#13a86a" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="m20 59 4 4 8-9"/><path d="m20 85 4 4 8-9"/><path d="m20 137 4 4 8-9"/></g>
+    <g fill="none" stroke="#e5484d" stroke-width="3.5" stroke-linecap="round"><path d="m21 107 8 8M29 107l-8 8"/></g>
+  </g>
+  <!-- piso -->
+  <rect y="372" width="400" height="148" fill="url(#piso)"/>
+  <path d="M0 372h400" stroke="#6fe8c6" stroke-opacity=".35" stroke-width="2"/>
+  <path d="M40 440h320" stroke="#fff" stroke-opacity=".25" stroke-width="4" stroke-dasharray="26 18"/>
+  <!-- auto que quiere salir (derecha) -->
+  <g transform="translate(206 290)" fill="#06231e">
+    <path d="M0 52 q10-36 40-42 h96 q30 6 40 42 h12 q10 0 10 10 v26 q0 8-8 8 h-200 q-8 0-8-8 v-26 q0-10 10-10z"/>
+    <path d="M36 48 q10-28 26-30 h60 q16 2 26 30z" fill="#6fe8c6" opacity=".5"/>
+    <circle cx="40" cy="98" r="19" fill="#06231e" stroke="#fff" stroke-width="7"/><circle cx="156" cy="98" r="19" fill="#06231e" stroke="#fff" stroke-width="7"/>
+    <rect x="-2" y="60" width="14" height="9" rx="3" fill="#fff8dc"/>
+  </g>
+  <!-- vigilante de espaldas, grande, dando el ALTO -->
+  <g transform="translate(116 236)">
+    <path d="M-16 232 L-12 150 h24 l4 82z" fill="#06231e"/>
+    <path d="M-42 152 q0-66 42-66 q42 0 42 66 l-6 40 h-72z" fill="#07302a"/>
+    <path d="M-42 152 q0-66 42-66 q42 0 42 66 l-6 40 h-72z" fill="none" stroke="#6fe8c6" stroke-opacity=".4" stroke-width="2"/>
+    <path d="M-23 110 v74M23 110 v74M-35 164 h70" stroke="#d9fff2" stroke-width="5" stroke-linecap="round" opacity=".88"/>
+    <circle cx="0" cy="70" r="21" fill="#06231e"/>
+    <path d="M-24 68 q24-27 48 0 v8 h-48z" fill="#0b4a3f"/>
+    <path d="M-24 74 h48" stroke="#6fe8c6" stroke-opacity=".6" stroke-width="2"/>
+    <!-- brazo derecho levantado con la palma abierta -->
+    <path d="M40 118 l36-62" stroke="#07302a" stroke-width="17" stroke-linecap="round"/>
+    <g transform="translate(82 36)">
+      <rect x="-13" y="-16" width="26" height="32" rx="9" fill="#e9eef0"/>
+      <g fill="#e9eef0"><rect x="-14" y="-38" width="6" height="26" rx="3"/><rect x="-5" y="-44" width="6" height="32" rx="3"/><rect x="4" y="-42" width="6" height="30" rx="3"/><rect x="13" y="-34" width="6" height="22" rx="3"/><rect x="-24" y="-18" width="6" height="22" rx="3" transform="rotate(-30 -21 -7)"/></g>
+    </g>
+  </g>
+  <!-- reloj -->
+  <g transform="translate(330 452)">
+    <circle r="38" fill="#fff" opacity=".96"/><circle r="38" fill="none" stroke="#6fe8c6" stroke-width="6"/>
+    <path d="M0 0 v-22 M0 0 l15 9" stroke="#00483d" stroke-width="5" stroke-linecap="round"/><circle r="4" fill="#00483d"/>
+  </g>
+</svg>
