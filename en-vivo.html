@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trazabilidad en vivo · PRUEBAS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{
+    --bg:#0c1210; --panel:#131c19; --panel2:#18241f; --line:#24332d; --txt:#e9f1ed; --mute:#8fa39a; --dim:#5d6f67;
+    --verde:#2fbf8a; --verde2:#0f5e48; --rojo:#ff5d5d; --rojo2:#3a1515; --ambar:#f4b740; --ambar2:#3a2c0e; --azul:#6cb4ff; --azul2:#12263b;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--txt);font-family:"Plus Jakarta Sans",system-ui,sans-serif;font-size:14px}
+  .mono{font-family:"JetBrains Mono",monospace}
+  header{display:flex;align-items:center;gap:16px;padding:14px 22px;border-bottom:1px solid var(--line);background:linear-gradient(90deg,#0f5e48 0%,#0c1210 55%)}
+  header h1{margin:0;font-size:19px;font-weight:800;letter-spacing:-.01em}
+  header .sub{color:#cfe3da;font-size:12px}
+  .vivo{display:inline-flex;align-items:center;gap:7px;background:#00000040;border:1px solid #ffffff22;padding:4px 10px;border-radius:99px;font-size:12px;font-weight:700}
+  .vivo i{width:8px;height:8px;border-radius:50%;background:var(--rojo);box-shadow:0 0 0 0 #ff5d5d99;animation:pulso 1.6s infinite}
+  .vivo.off i{background:var(--dim);animation:none}
+  @keyframes pulso{0%{box-shadow:0 0 0 0 #ff5d5d99}70%{box-shadow:0 0 0 9px #ff5d5d00}100%{box-shadow:0 0 0 0 #ff5d5d00}}
+  .kpis{margin-left:auto;display:flex;gap:10px}
+  .kpi{background:#00000033;border:1px solid #ffffff18;border-radius:12px;padding:6px 12px;min-width:92px}
+  .kpi b{display:block;font-size:20px;font-weight:800;line-height:1.1}
+  .kpi span{font-size:11px;color:#cfe3da}
+  .kpi.r b{color:var(--rojo)} .kpi.a b{color:var(--ambar)}
+  #narra{margin:14px 22px 0;padding:12px 16px;border-radius:14px;background:var(--panel2);border:1px solid var(--line);display:flex;gap:14px;align-items:center;min-height:52px}
+  #narra .paso{font-size:11px;font-weight:800;color:var(--verde);text-transform:uppercase;letter-spacing:.08em;white-space:nowrap}
+  #narra .txt{font-size:15px;font-weight:600}
+  #narra .quien{margin-left:auto;font-size:12px;color:var(--mute);white-space:nowrap}
+  main{display:grid;grid-template-columns:1fr 340px;gap:16px;padding:14px 22px 22px}
+  #casos{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px;align-content:start}
+  .vacio{color:var(--mute);padding:40px;text-align:center;border:1px dashed var(--line);border-radius:14px;grid-column:1/-1}
+  .caso{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px 14px;transition:border-color .4s, box-shadow .4s}
+  .caso.flash{border-color:var(--verde);box-shadow:0 0 0 3px #2fbf8a33}
+  .caso.alerta{border-color:#ff5d5d88}
+  .caso .t{display:flex;gap:10px;align-items:center}
+  .caso img.carro{width:78px;height:46px;object-fit:cover;object-position:50% 46%;border-radius:9px;border:1px solid var(--line)}
+  .caso .nom{font-weight:800;font-size:14px;line-height:1.2}
+  .caso .vin{font-size:11px;color:var(--mute)}
+  .estado{margin-left:auto;font-size:11px;font-weight:800;padding:4px 9px;border-radius:99px;white-space:nowrap}
+  .e-fuera{background:var(--azul2);color:var(--azul)} .e-adentro{background:#123326;color:var(--verde)} .e-alerta{background:var(--rojo2);color:var(--rojo)}
+  .e-revisar{background:var(--ambar2);color:var(--ambar)} .e-cerrado{background:#1d2622;color:var(--mute)} .e-pase{background:#1f2a3a;color:#b9d6ff}
+  .ruta{margin:8px 0 6px;font-size:12px;color:var(--mute)} .ruta b{color:var(--txt)}
+  .linea{list-style:none;margin:0;padding:0 0 0 14px;border-left:2px solid var(--line)}
+  .linea li{position:relative;padding:5px 0 5px 8px;font-size:12.5px}
+  .linea li::before{content:"";position:absolute;left:-20px;top:10px;width:10px;height:10px;border-radius:50%;background:var(--verde);border:2px solid var(--panel)}
+  .linea li.r::before{background:var(--rojo)} .linea li.a::before{background:var(--ambar)} .linea li.g::before{background:var(--dim)} .linea li.b::before{background:var(--azul)}
+  .linea li .h{color:var(--mute);font-size:11px;margin-right:6px}
+  .linea li .det{color:var(--mute);font-size:11.5px}
+  .al{margin:4px 0 2px;padding:7px 9px;border-radius:10px;font-size:12px;font-weight:600}
+  .al.r{background:var(--rojo2);color:#ffb3b3} .al.a{background:var(--ambar2);color:#ffd98a}
+  .firmas{display:flex;flex-wrap:wrap;gap:5px;margin:5px 0 2px}
+  .fir{display:flex;align-items:center;gap:5px;font-size:11px;padding:3px 7px 3px 4px;border-radius:8px;background:#1c2824;color:var(--mute);border:1px solid var(--line)}
+  .fir.ok{color:#c9f3e2;border-color:#2fbf8a55;background:#123326}
+  .fir .dot{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font-size:10px;background:#2a3833;color:var(--dim)}
+  .fir.ok .dot{background:var(--verde);color:#062018}
+  .fir img{height:18px;filter:invert(1) brightness(1.6);opacity:.9}
+  .fir.nuevo{animation:pop .6s}
+  @keyframes pop{0%{transform:scale(.8)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
+  .grupo{font-size:10.5px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em;margin-top:4px}
+  .fotos{display:flex;gap:5px;margin-top:4px} .fotos img{height:42px;border-radius:6px;border:1px solid var(--line)}
+  aside{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px;max-height:calc(100vh - 170px);overflow:auto;position:sticky;top:12px}
+  aside h2{margin:2px 4px 10px;font-size:13px;color:var(--mute);text-transform:uppercase;letter-spacing:.08em}
+  .feed{display:flex;flex-direction:column;gap:7px}
+  .fi{padding:8px 10px;border-radius:10px;background:var(--panel2);border-left:3px solid var(--verde);font-size:12.5px;animation:entra .5s}
+  .fi.r{border-left-color:var(--rojo)} .fi.a{border-left-color:var(--ambar)} .fi.b{border-left-color:var(--azul)} .fi.g{border-left-color:var(--dim)}
+  .fi .h{color:var(--mute);font-size:11px}
+  @keyframes entra{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+  #login{max-width:360px;margin:80px auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px}
+  #login h2{margin:0 0 6px} #login p{color:var(--mute);margin:0 0 14px;font-size:13px}
+  #login input{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--txt);font:inherit;margin-bottom:10px}
+  #login button{width:100%;padding:12px;border-radius:10px;border:0;background:var(--verde);color:#04160f;font-weight:800;font:inherit;font-weight:800;cursor:pointer}
+  #login .err{color:var(--rojo);font-size:12px;min-height:16px}
+  @media (max-width:900px){ main{grid-template-columns:1fr} aside{position:static;max-height:none} .kpis{display:none} }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Trazabilidad en vivo</h1>
+    <div class="sub">Control de unidades · copia de PRUEBAS · cada caso con su cadena completa</div>
+  </div>
+  <span class="vivo off" id="vivo"><i></i><span>Conectando…</span></span>
+  <div class="kpis">
+    <div class="kpi"><b id="k-casos">0</b><span>casos</span></div>
+    <div class="kpi"><b id="k-mov">0</b><span>movimientos</span></div>
+    <div class="kpi r"><b id="k-al">0</b><span>alertas</span></div>
+    <div class="kpi a"><b id="k-fir">0</b><span>firmas pendientes</span></div>
+  </div>
+</header>
+<div id="app" hidden>
+  <div id="narra"><span class="paso" id="n-paso">En espera</span><span class="txt" id="n-txt">Aquí aparece lo que está pasando.</span><span class="quien" id="n-quien"></span></div>
+  <main>
+    <section id="casos"><div class="vacio">Todavía no hay movimientos hoy.</div></section>
+    <aside><h2>Lo que va pasando</h2><div class="feed" id="feed"></div></aside>
+  </main>
+</div>
+<form id="login" hidden>
+  <h2>Entrar</h2>
+  <p>Usa una cuenta de administrador de la copia de pruebas.</p>
+  <input id="l-correo" type="email" autocomplete="username" placeholder="Correo">
+  <input id="l-clave" type="password" autocomplete="current-password" placeholder="Contraseña">
+  <div class="err" id="l-err"></div>
+  <button type="submit">Ver en vivo</button>
+</form>
+<script>
+(function(){
+  "use strict";
+  var URL_SB = "https://exmnbnoswupojsygcxku.supabase.co", KEY = "sb_publishable_3Pz7ulUCObsM2zTLc2zAsg_kBjiGYim";
+  var sb = supabase.createClient(URL_SB, KEY, { auth:{ storageKey:"wittpruebas:envivo-auth", persistSession:true } });
+  var $ = function(id){ return document.getElementById(id); };
+  var esc = function(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]; }); };
+  var hora = function(t){ return t ? new Date(t).toLocaleTimeString("es-MX", { hour:"2-digit", minute:"2-digit", second:"2-digit" }) : ""; };
+  var ROL = { vigilante:"Policía", encargado:"EPCI", gerente_general:"Gte. General", gerente_ventas:"Gte. Ventas", trasladista:"Trasladista" };
+  var ORDEN_F = ["vigilante", "trasladista", "encargado", "gerente_ventas", "gerente_general"];
+  var MOTIVO = { prueba:"Prueba de manejo", traslado:"Traslado", entrega:"Entrega", servicio:"Servicio" };
+  var CLASE = { cliente:"Auto de cliente", visitante:"Visitante", proveedor:"Proveedor", empleado:"Empleado" };
+  var CARRO = function(m){ m = String(m || "").toUpperCase(); return m.indexOf("KICKS") >= 0 ? "carros/kicks-2027.webp" : m.indexOf("FRONTIER") >= 0 ? "carros/frontier-pro-phev-2027.webp" : m.indexOf("X-TRAIL") >= 0 || m.indexOf("XTRAIL") >= 0 ? "carros/xtrail-2027.webp" : ""; };
+  var pases = {}, eventos = {}, urls = {}, vistos = {}, flash = {};
+
+  var firmado = function(f){ return f && typeof f === "object"; };
+  var pendientes = function(e){ var n = 0; [e.firmas, e.firmas_origen].forEach(function(g){ if(g) Object.keys(g).forEach(function(k){ if(!firmado(g[k])) n++; }); }); return n; };
+
+  var urlDe = async function(ruta){ if(urls[ruta] !== undefined) return urls[ruta]; urls[ruta] = null;
+    try{ var r = await sb.storage.from("caseta").createSignedUrl(ruta, 3600); urls[ruta] = (r.data && r.data.signedUrl) || null; }catch(e){}
+    return urls[ruta]; };
+
+  var chipsFirmas = function(e, g, idEv){ if(!g) return "";
+    return '<div class="firmas">' + ORDEN_F.filter(function(k){ return k in g; }).map(function(k){ var f = g[k], ok = firmado(f), clave = idEv + ":" + k;
+      var nuevo = ok && !vistos[clave]; if(ok) vistos[clave] = 1;
+      var img = ok && f.firma && String(f.firma).indexOf("firma-") === 0 ? '<img data-ruta="firmas/' + esc(String(f.firma).slice(6)) + '.png" alt="">' : "";
+      return '<span class="fir' + (ok ? " ok" : "") + (nuevo ? " nuevo" : "") + '" title="' + esc(ok ? (f.nombre || "") + " · " + hora(f.at) : "Falta firmar") + '"><span class="dot">' + (ok ? "✓" : "…") + '</span>' + esc(ROL[k] || k) + (ok && f.nombre ? ' <b style="font-weight:600">· ' + esc(String(f.nombre).replace(/^Demo /, "")) + '</b>' : "") + img + '</span>';
+    }).join("") + '</div>'; };
+
+  var pintar = function(){
+    var casos = {};
+    var clave = function(o){ return (o.clase && o.clase !== "unidad" ? o.clase + ":" : "") + o.vin; };
+    Object.values(pases).forEach(function(p){ var k = p.vin; (casos[k] = casos[k] || { k:k, pases:[], ev:[] }).pases.push(p); });
+    Object.values(eventos).forEach(function(e){ var k = clave(e); (casos[k] = casos[k] || { k:k, pases:[], ev:[] }).ev.push(e); });
+    var lista = Object.values(casos).map(function(c){
+      c.ev.sort(function(a, b){ return new Date(a.at) - new Date(b.at); });
+      c.pases.sort(function(a, b){ return new Date(a.created_at) - new Date(b.created_at); });
+      var ts = c.ev.map(function(e){ return +new Date(e.at); }).concat(c.pases.map(function(p){ return +new Date(p.cancelado_at || p.entrada_at || p.salida_at || p.created_at); }));
+      c.ult = Math.max.apply(null, ts.concat([0])); return c; }).sort(function(a, b){ return b.ult - a.ult; });
+
+    var nMov = Object.keys(eventos).length, nAl = 0, nFir = 0;
+    Object.values(eventos).forEach(function(e){ if(e.urgente || e.revisar || e.cierre_at) nAl++; nFir += pendientes(e); });
+    $("k-casos").textContent = lista.length; $("k-mov").textContent = nMov; $("k-al").textContent = nAl; $("k-fir").textContent = nFir;
+    if(!lista.length){ $("casos").innerHTML = '<div class="vacio">Todavía no hay movimientos hoy.</div>'; return; }
+
+    $("casos").innerHTML = lista.map(function(c){
+      var e0 = c.ev[0] || {}, p0 = c.pases[0] || {}, ult = c.ev[c.ev.length - 1], pUlt = c.pases[c.pases.length - 1];
+      var base = Object.assign({}, p0, e0); var cls = e0.clase || "unidad";
+      var nombre = cls === "unidad" ? ((base.modelo || "Unidad") + (base.color ? " · " + base.color : "")) : (CLASE[cls] || cls) + (base.persona ? " · " + base.persona : "");
+      var hayAlerta = c.ev.some(function(e){ return e.urgente; }), hayRev = c.ev.some(function(e){ return (e.revisar || e.cierre_at) && pendientes(e); });
+      var est, ec;
+      if(hayAlerta && c.ev.some(function(e){ return e.urgente && pendientes(e); })){ est = "Alerta"; ec = "e-alerta"; }
+      else if(hayRev){ est = "Por revisar"; ec = "e-revisar"; }
+      else if(pUlt && pUlt.estado === "cancelado" && !c.ev.length){ est = "Pase cancelado"; ec = "e-cerrado"; }
+      else if(pUlt && pUlt.estado === "autorizado"){ est = "Pase listo"; ec = "e-pase"; }
+      else if(ult && (ult.tipo === "salida" || ult.tipo === "intento")){ est = "Afuera"; ec = "e-fuera"; }
+      else if(ult && ult.tipo === "entrada"){ est = c.ev.some(pendientes) ? "Adentro · faltan firmas" : "Adentro"; ec = "e-adentro"; }
+      else { est = "—"; ec = "e-cerrado"; }
+      var ruta = "";
+      if(p0.motivo){ ruta = '<b>' + esc(MOTIVO[p0.motivo] || p0.motivo) + '</b> · ' + esc(p0.sucursal) + (p0.destino ? ' → <b>' + esc(p0.destino) + '</b>' : ""); }
+      else if(cls !== "unidad"){ ruta = '<b>' + esc(CLASE[cls]) + '</b> · ' + esc(e0.sucursal || "") + (e0.area ? " · " + esc(e0.area === "hyp" ? "HyP" : "Servicio") : ""); }
+      else ruta = '<b>Sin pase</b> · ' + esc(e0.sucursal || "");
+
+      var items = [];
+      c.pases.forEach(function(p){
+        items.push({ t:p.created_at, c:"b", h:'Pase autorizado por <b>' + esc(String(p.autorizado_por || "").replace(/^Demo /, "")) + '</b>', d:(MOTIVO[p.motivo] || p.motivo) + (p.conductor ? " · conduce " + p.conductor : "") + (p.cliente ? " · cliente " + p.cliente : "") });
+        if(p.estado === "cancelado") items.push({ t:p.cancelado_at, c:"g", h:'Pase cancelado por <b>' + esc(String(p.cancelado_por || "").replace(/^Demo /, "")) + '</b>', d:"La unidad no salió" });
+      });
+      c.ev.forEach(function(e){
+        var cc = e.urgente ? "r" : (e.revisar || e.cierre_at) ? "a" : e.tipo === "salida" ? "b" : "";
+        var que = e.tipo === "intento" ? "Salió SIN PASE" : e.tipo === "salida" ? "Salió" : (e.recepcion ? "Llegó (recepción de traslado)" : "Entró");
+        var det = [e.sucursal ? "caseta " + e.sucursal : "", e.vigilante ? "policía " + String(e.vigilante).replace(/^Demo /, "") : "", e.km ? e.km + " km" : "", e.gasolina != null && e.gasolina !== "" ? "gasolina " + e.gasolina + "%" : "", e.condicion === "bien" ? "sin daños" : e.condicion === "mal" ? "con daños" : ""].filter(Boolean).join(" · ");
+        var fotos = (Array.isArray(e.fotos) ? e.fotos : []).map(function(k){ return '<img data-ruta="eventos/' + esc(e.id) + (k && k !== "frente" ? "-" + esc(k) : "") + '.jpg" alt="">'; }).join("");
+        items.push({ t:e.at, c:cc, h:'<b>' + que + '</b>', d:det,
+          extra:(e.alerta ? '<div class="al ' + (e.urgente ? "r" : "a") + '">' + esc(e.alerta) + '</div>' : "") +
+            (fotos ? '<div class="fotos">' + fotos + '</div>' : "") +
+            (e.firmas ? '<div class="grupo">Firmas ' + esc(e.sucursal) + '</div>' + chipsFirmas(e, e.firmas, e.id) : "") +
+            (e.firmas_origen ? '<div class="grupo">Firmas de origen · ' + esc(e.origen_alerta || e.origen || "") + '</div>' + chipsFirmas(e, e.firmas_origen, e.id + ":o") : "") });
+      });
+      items.sort(function(a, b){ return new Date(a.t) - new Date(b.t); });
+      var img = cls === "unidad" ? CARRO(base.modelo) : "";
+      return '<article class="caso' + (flash[c.k] && Date.now() - flash[c.k] < 1800 ? " flash" : "") + (hayAlerta ? " alerta" : "") + '">' +
+        '<div class="t">' + (img ? '<img class="carro" src="' + img + '" alt="">' : "") + '<div><div class="nom">' + esc(nombre) + '</div><div class="vin mono">' + esc(base.vin || "") + '</div></div><span class="estado ' + ec + '">' + est + '</span></div>' +
+        '<div class="ruta">' + ruta + '</div><ul class="linea">' + items.map(function(i){ return '<li class="' + (i.c || "") + '"><span class="h mono">' + hora(i.t) + '</span>' + i.h + (i.d ? ' <span class="det">· ' + esc(i.d) + '</span>' : "") + (i.extra || "") + '</li>'; }).join("") + '</ul></article>';
+    }).join("");
+    document.querySelectorAll("img[data-ruta]").forEach(async function(im){ var u = await urlDe(im.getAttribute("data-ruta")); if(u) im.src = u; else im.remove(); });
+  };
+
+  var feed = function(c, txt){ var d = document.createElement("div"); d.className = "fi " + (c || ""); d.innerHTML = '<div class="h mono">' + hora(new Date()) + '</div>' + txt;
+    var f = $("feed"); f.insertBefore(d, f.firstChild); while(f.children.length > 60) f.lastChild.remove(); };
+
+  var describeEv = function(e, viejo){
+    var veh = e.clase && e.clase !== "unidad" ? (CLASE[e.clase] || e.clase) + " " + (e.placas || e.vin) : (e.modelo || "Unidad") + " " + String(e.vin).slice(-6);
+    if(!viejo){ var q = e.tipo === "intento" ? "salió SIN PASE de" : e.tipo === "salida" ? "salió de" : "entró a"; return [e.urgente ? "r" : e.revisar ? "a" : e.tipo === "entrada" ? "" : "b", '<b>' + esc(veh) + '</b> ' + q + ' ' + esc(e.sucursal) + (e.alerta ? '<br><span style="color:' + (e.urgente ? "#ff9d9d" : "#ffd98a") + '">' + esc(e.alerta) + '</span>' : "")]; }
+    var nuevas = [];
+    [["firmas", ""], ["firmas_origen", " (origen)"]].forEach(function(par){ var a = viejo[par[0]] || {}, b = e[par[0]] || {}; Object.keys(b).forEach(function(k){ if(firmado(b[k]) && !firmado(a[k])) nuevas.push(esc(String(b[k].nombre || ROL[k]).replace(/^Demo /, "")) + " firmó" + par[1]); }); });
+    if(nuevas.length) return ["", nuevas.join(", ") + ' · <b>' + esc(veh) + '</b>' + (pendientes(e) ? "" : ' <span style="color:#7fe0b9">· ya no faltan firmas</span>')];
+    if(e.cierre_at && !viejo.cierre_at) return ["a", '<b>Cierre del día:</b> ' + esc(veh) + ' sigue adentro'];
+    return null;
+  };
+  var describePase = function(p, viejo){
+    var veh = (p.modelo || "Unidad") + " " + String(p.vin).slice(-6);
+    if(!viejo) return ["b", String(p.autorizado_por || "").replace(/^Demo /, "") + ' autorizó <b>' + esc(MOTIVO[p.motivo] || p.motivo) + '</b> de ' + esc(veh) + (p.destino ? " a " + esc(p.destino) : "")];
+    if(p.estado === "cancelado" && viejo.estado !== "cancelado") return ["g", 'Se canceló el pase de <b>' + esc(veh) + '</b>'];
+    if(p.estado === "cerrado" && viejo.estado !== "cerrado") return ["", 'Se cerró el pase de <b>' + esc(veh) + '</b> (ya regresó)'];
+    return null;
+  };
+
+  var cargar = async function(){
+    var desde = new Date(); desde.setHours(0, 0, 0, 0);
+    var r1 = await sb.from("caseta_pases").select("*").gte("created_at", desde.toISOString());
+    var r2 = await sb.from("caseta_eventos").select("*").gte("at", desde.toISOString());
+    (r1.data || []).forEach(function(p){ pases[p.id] = p; });
+    (r2.data || []).forEach(function(e){ eventos[e.id] = e; [["firmas", ""], ["firmas_origen", ":o"]].forEach(function(g){ if(e[g[0]]) Object.keys(e[g[0]]).forEach(function(k){ if(firmado(e[g[0]][k])) vistos[e.id + g[1] + ":" + k] = 1; }); }); });
+    pintar();
+  };
+
+  var conectar = function(){
+    sb.channel("en-vivo")
+      .on("postgres_changes", { event:"*", schema:"public", table:"caseta_eventos" }, function(m){ var e = m.new; if(!e || !e.id) return; var d = describeEv(e, eventos[e.id]); eventos[e.id] = e; flash[(e.clase && e.clase !== "unidad" ? e.clase + ":" : "") + e.vin] = Date.now(); if(d) feed(d[0], d[1]); pintar(); setTimeout(pintar, 1900); })
+      .on("postgres_changes", { event:"*", schema:"public", table:"caseta_pases" }, function(m){ var p = m.new; if(!p || !p.id) return; var d = describePase(p, pases[p.id]); pases[p.id] = p; flash[p.vin] = Date.now(); if(d) feed(d[0], d[1]); pintar(); setTimeout(pintar, 1900); })
+      .subscribe(function(st){ var on = st === "SUBSCRIBED"; $("vivo").classList.toggle("off", !on); $("vivo").lastChild.textContent = on ? "En vivo" : "Reconectando…"; if(on) cargar(); });
+    sb.channel("demo-narracion").on("broadcast", { event:"paso" }, function(m){ var p = m.payload || {}; $("n-paso").textContent = p.paso || ""; $("n-txt").textContent = p.texto || ""; $("n-quien").textContent = p.quien || ""; }).subscribe();
+  };
+
+  var iniciar = async function(){
+    var s = (await sb.auth.getSession()).data.session;
+    if(!s){ $("login").hidden = false; $("app").hidden = true; return; }
+    var pr = await sb.rpc("mi_rol"); var rol = pr.data;
+    if(rol !== "admin"){ $("login").hidden = false; $("l-err").textContent = "Esta vista es solo para administradores."; await sb.auth.signOut(); return; }
+    $("login").hidden = true; $("app").hidden = false; conectar();
+  };
+  $("login").addEventListener("submit", async function(ev){ ev.preventDefault(); $("l-err").textContent = "";
+    var r = await sb.auth.signInWithPassword({ email:$("l-correo").value.trim(), password:$("l-clave").value });
+    if(r.error){ $("l-err").textContent = "No se pudo entrar: revisa el correo y la contraseña."; return; } iniciar(); });
+  iniciar();
+})();
+</script>
+</body>
+</html>
