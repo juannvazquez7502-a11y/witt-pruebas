@@ -30814,6 +30814,10 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
   var fn = async function(accion, body){
     var c = sbGet(), ses = null; try{ ses = (await c.auth.getSession()).data.session; }catch(e){}
     var r = await fetch(NUBE.url + "/functions/v1/admin-usuarios", { method:"POST", headers:{ "Content-Type":"application/json", "apikey":NUBE.key, "Authorization":"Bearer " + (ses ? ses.access_token : NUBE.key) }, body:JSON.stringify(Object.assign({ accion:accion }, body || {})) });
+    // 11-dic: si el servidor ya no reconoce la sesión (p. ej. después de cambiar la contraseña), se renueva una vez; si no se puede, se avisa claro.
+    if(r.status === 401 && ses){ var nueva = null; try{ nueva = (await c.auth.refreshSession()).data.session; }catch(e){}
+      if(nueva) r = await fetch(NUBE.url + "/functions/v1/admin-usuarios", { method:"POST", headers:{ "Content-Type":"application/json", "apikey":NUBE.key, "Authorization":"Bearer " + nueva.access_token }, body:JSON.stringify(Object.assign({ accion:accion }, body || {})) });
+      if(r.status === 401) return { ok:false, sesionCerrada:true, error:"Tu sesión se cerró (por ejemplo, porque cambiaste la contraseña). Sal y vuelve a entrar con tu contraseña nueva." }; }
     try{ return await r.json(); }catch(e){ return { ok:false, error:"Respuesta inválida del servidor (" + r.status + ")" }; }
   };
   var rpc = async function(nombre, args){ try{ var r = await sbGet().rpc(nombre, args); if(r.error) return { ok:false, error:r.error.message }; return r.data; }catch(e){ return { ok:false, error:e.message || String(e) }; } };
@@ -30849,7 +30853,10 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
     bootstrap: async function(d){ return fn("bootstrap", d); },
     crearUsuario: async function(u, clave){ var r = await fn("crear", { nombre:u.nombre, correo:u.correo, rol:u.rol, sucursal:u.sucursal || "", clave:clave }); if(r.ok) recargar().then(cambio, cambio); return r; },
     bajaUsuario: async function(id){ var r = await fn("baja", { id:id }); if(r.ok) recargar().then(cambio, cambio); return r; },
-    cambiarClave: async function(id, clave){ var yo = null; try{ yo = (await sbGet().auth.getSession()).data.session.user.id; }catch(e){} var r = await fn("clave", yo === id ? { clave:clave } : { id:id, clave:clave }); if(r && r.ok) recargar().then(cambio, cambio); return r; },
+    cambiarClave: async function(id, clave){ var yo = null; try{ yo = (await sbGet().auth.getSession()).data.session.user.id; }catch(e){} var r = await fn("clave", yo === id ? { clave:clave } : { id:id, clave:clave });
+      // 11-dic: al cambiar la contraseña propia, Supabase cierra las sesiones de esa cuenta; se vuelve a entrar sola con la nueva.
+      if(r && r.ok && yo === id){ try{ var em = (await sbGet().auth.getSession()).data.session; em = em && em.user && em.user.email; if(em) await sbGet().auth.signInWithPassword({ email:em, password:String(clave) }); }catch(e){} }
+      if(r && r.ok) recargar().then(cambio, cambio); return r; },
     login: async function(correo, clave){
       var c = sbGet(), r = await c.auth.signInWithPassword({ email:String(correo || "").trim().toLowerCase(), password:String(clave || "") });
       if(r.error) return { ok:false, error:/invalid/i.test(r.error.message) ? "Correo o contraseña incorrectos." : r.error.message };
