@@ -30669,6 +30669,7 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
       if(!quien || !puedeAutorizar(quien)) return { ok:false, error:"Solo un encargado o un gerente puede autorizar pases." };
       // Quién autoriza qué: Gerente de Ventas → pruebas de manejo y entregas; EPCI → traslados, servicio y otros; GG y admin → todo
       var permitido = motivosDe(quien); if(permitido.indexOf(p.motivo) < 0) return { ok:false, error:(quien.rol === "gerente_general" ? "El Gerente General no autoriza salidas; solo firma de enterado." : quien.rol === "gerente_ventas" ? "El Gerente de Ventas autoriza pruebas de manejo y entregas." : "El EPCI autoriza traslados y servicio; las pruebas de manejo las autoriza el Gerente de Ventas.") };
+      var errSIA = reglaSIA(p.motivo, p.vin); if(errSIA) return { ok:false, motivo:"SIA", error:errSIA };
       if(quien.sucursal && p.sucursal && quien.sucursal !== p.sucursal) return { ok:false, error:"Tu cuenta solo autoriza salidas de " + quien.sucursal + "." };
       // Prueba de manejo: se piden los datos del cliente (licencia y placas del auto que deja)
       if(p.motivo === "prueba"){
@@ -30786,6 +30787,15 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
     for(var suc in invs){ var i = invs[suc]; if(["nuevas", "fne"].some(function(t){ return i[t] && i[t].unidades.some(function(u){ return u.vin === v; }); })) return suc; }
     return "";
   };
+  // Regla del usuario 12-dic: venta (entrega) solo si en SIA ya está en 0 (facturada, hoja FNE); traslado, si es de cualquier inventario del grupo
+  var siaDe = function(vin, d){ var invs = (d || cargar()).inventarios || {}, v = normC(vin), r = null;
+    for(var suc in invs){ ["fne", "nuevas"].forEach(function(t){ if(r && r.tipo === "fne") return; var i = invs[suc][t]; if(i && i.unidades.some(function(u){ return u.vin === v || normC(u.serie) === v; })) r = { tipo:t, sucursal:suc }; }); }
+    return r; };
+  var reglaSIA = function(motivo, vin, d){ if(!Object.keys((d || cargar()).inventarios || {}).length) return "";   // sin inventarios en este teléfono: decide el servidor
+    var s = siaDe(vin, d);
+    if(motivo === "entrega"){ if(!s) return "Esta unidad no está en el inventario de SIA del grupo: no se puede entregar."; if(s.tipo !== "fne") return "En SIA esta unidad todavía no está en 0 (sigue en existencia en " + s.sucursal + ", no está facturada). Primero que se facture para poder entregarla."; }
+    if(motivo === "traslado" && !s) return "Esta unidad no está en el inventario de SIA de ninguna agencia del grupo: no se puede trasladar.";
+    return ""; };
   var unidadSIA = function(d, vin){
     var invs = (d || cargar()).inventarios || {}, v = normC(vin);
     for(var suc in invs){ var i = invs[suc]; for(var t in { nuevas:1, fne:1 }){ if(!i[t]) continue; var u = i[t].unidades.filter(function(x){ return x.vin === v; })[0]; if(u) return Object.assign({ sucursal:suc, tipo:t }, u); } }
@@ -31744,19 +31754,25 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
         '<label>Destino<input id="np-destino" list="np-sucs" placeholder="Sucursal, cliente o taller"><datalist id="np-sucs">' + SUCURSALES.map(function(x){ return '<option value="' + x + '">'; }).join("") + '</datalist></label>' +
         '<label id="np-lab-cond"><span id="np-cond-t">Quién la lleva</span><input id="np-cond" placeholder="Nombre"></label><label>Debe volver<input id="np-regreso" type="datetime-local"></label>' +
         '<label class="ancho">Nota<input id="np-nota" placeholder="Opcional"></label></div>' +
-        '<p class="wcs-msg" id="np-msg"></p><div class="wcs-acciones"><button type="button" class="wcs-btn pri grande ancho" id="np-ok">Autorizar pase</button><button type="button" class="wcs-btn ancho" id="np-cancel">Cancelar</button></div></div>';
+        '<p class="wcs-msg" id="np-sia"></p><p class="wcs-msg" id="np-msg"></p><div class="wcs-acciones"><button type="button" class="wcs-btn pri grande ancho" id="np-ok">Autorizar pase</button><button type="button" class="wcs-btn ancho" id="np-cancel">Cancelar</button></div></div>';
       var q = function(id){ return $(id, s); };
       var motivoCambio = function(){ var m = q("#np-motivo").value, reg = q("#np-regreso"); if(m === "prueba" && !reg.value){ var t = new Date(Date.now() + 3600e3); t.setMinutes(t.getMinutes() - t.getTimezoneOffset()); reg.value = t.toISOString().slice(0, 16); }
         // 11-dic: el trasladista no tiene app; se escribe su nombre y firma en el teléfono del policía
         var esT = m === "traslado"; q("#np-cond-t").textContent = esT ? "Nombre del trasladista" : "Quién la lleva"; q("#np-cond").placeholder = esT ? "Obligatorio: firma en la caseta" : "Nombre"; };
       q("#np-motivo").addEventListener("change", motivoCambio);
       if(nuevoPase.motivo){ q("#np-motivo").value = nuevoPase.motivo; } motivoCambio();
-      q("#np-vin").addEventListener("change", function(){ var f = buscarUnidad(q("#np-vin").value); if(f && f.enInventario){ q("#np-modelo").value = f.modelo; q("#np-color").value = f.color; q("#np-placas").value = f.placas; q("#np-vin").value = f.serie; } });
+      // 12-dic: al escribir la unidad se ve qué dice SIA (en existencia, en 0 / facturada, o no es del grupo)
+      var verSIA = function(){ var m = q("#np-sia"), vin = normC(q("#np-vin").value); if(!m) return; if(vin.length < 4){ m.textContent = ""; return; }
+        var x = siaDe(vin), err = reglaSIA(q("#np-motivo").value, vin);
+        m.className = "wcs-msg" + (err ? " mal" : ""); m.textContent = err ? "SIA: " + err : x ? "SIA: " + (x.tipo === "fne" ? "en 0 · facturada" : "en existencia") + " en " + x.sucursal + "." : ""; };
+      q("#np-vin").addEventListener("change", function(){ var f = buscarUnidad(q("#np-vin").value); if(f && f.enInventario){ q("#np-modelo").value = f.modelo; q("#np-color").value = f.color; q("#np-placas").value = f.placas; q("#np-vin").value = f.serie; } verSIA(); });
+      q("#np-motivo").addEventListener("change", verSIA);
       q("#wcs-np-scan").addEventListener("click", function(){ paraPase = true; abrirScan(); });
       q("#np-cancel").addEventListener("click", function(){ nuevoPase = null; pintarPases(); });
       q("#np-ok").addEventListener("click", async function(){
         var vin = normC(q("#np-vin").value), msg = q("#np-msg");
         if(vin.length < 4){ msg.className = "wcs-msg mal"; msg.textContent = "Falta el VIN o la serie."; return; }
+        var eS = reglaSIA(q("#np-motivo").value, vin); if(eS){ q("#np-sia").textContent = ""; msg.className = "wcs-msg mal"; msg.textContent = eS; son("playErrorSound"); vibra([40, 40, 40]); return; }
         if(q("#np-motivo").value === "traslado" && !q("#np-cond").value.trim()){ msg.className = "wcs-msg mal"; msg.textContent = "Escribe el nombre del trasladista."; return; }
         var r = await DB.crearPase({ vin:vin, serie:q("#np-vin").value.trim().toUpperCase(), modelo:q("#np-modelo").value.trim(), color:q("#np-color").value.trim(), placas:q("#np-placas").value.trim().toUpperCase(), sucursal:q("#np-suc").value, motivo:q("#np-motivo").value,
           destino:q("#np-destino").value.trim(), conductor:q("#np-cond").value.trim(), trasladista_id:"", regreso:q("#np-regreso").value ? new Date(q("#np-regreso").value).toISOString() : null, nota:q("#np-nota").value.trim(), creado_por:miNombre() }, sesion());
