@@ -30597,6 +30597,11 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
   var HORA_CIERRE = "23:59"; // regla del usuario 11-dic: el día cierra a las 11:59 p.m.; a las 12 es otro día
   // Alarma fuerte: tres toques de error y vibración larga (para "sin pase" y llegadas irregulares)
   var alarma = function(){ var n = 0, t = setInterval(function(){ son("playErrorSound"); if(++n >= 3) clearInterval(t); }, 350); vibra([120, 80, 120, 80, 300, 100, 300]); };
+  // 12-dic (pedido del usuario): la caseta HABLA, no solo suena. Usa la voz de la app (sayAloud: voz de mujer en español,
+  // la que se eligió en "Aa"). Se apaga en Ajustes de la caseta ("Voz de la app"). Texto sin "VIN" ni claves: frases cortas.
+  var vozOn = function(){ return lg("witt-caseta-voz", "1") !== "0"; };
+  var habla = function(t, espera){ if(!t || !vozOn()) return; var f = function(){ try{ W.sayAloud && W.sayAloud(String(t).replace(/\s+/g, " ").trim()); }catch(e){} }; if(espera) setTimeout(f, espera); else f(); };
+  var vehVoz = function(x){ x = x || {}; return [x.modelo, x.color].filter(Boolean).join(" ").toLowerCase() || "la unidad"; };
   var claseTxt = function(k){ return (CLASES.filter(function(c){ return c[0] === k; })[0] || ["", "Unidad"])[1]; };
   // Quiénes deben FIRMAR DE ENTERADO cada salida de una unidad (pedido del usuario: "así nadie se salva de que no sabía")
   var FIRMANTES = [["encargado", "EPCI"], ["gerente_general", "Gerente General"], ["gerente_ventas", "Gerente de Ventas"], ["vigilante", "Policía"]];
@@ -31116,7 +31121,8 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
     abrirFirma(b.getAttribute("data-firmar"), b.textContent.trim(), nombreVeh(ev) + " " + (ev.serie || ev.vin || "") + " · " + (ev.tipo === "salida" ? "salida" : ev.tipo === "entrada" ? "entrada" : "salida sin pase") + " · " + fFecha(ev.at).replace(/\.$/, "") + ". Firmas como " + s.nombre + " (" + rolTxt(s.rol) + ")."); });
   // 11-dic: el trasladista no tiene app; firma en el teléfono del policía (de salida o de entregado)
   var nombreTrasladista = function(ev){ var p = ev && ev.pase_id ? cargar().pases.filter(function(x){ return x.id === ev.pase_id; })[0] : null; return (p && p.conductor) || ev._conductor || "el trasladista"; };
-  var firmaTrasladista = function(ev, luego){ if(!ev || !ev.firmas || !("trasladista" in ev.firmas) || ev.firmas.trasladista) return false; var n = nombreTrasladista(ev);
+  var firmaTrasladista = function(ev, luego, callado){ if(!ev || !ev.firmas || !("trasladista" in ev.firmas) || ev.firmas.trasladista) return false; var n = nombreTrasladista(ev);
+    if(!callado) habla("Pásale el teléfono a " + n + " para que firme de " + (ev.recepcion ? "entregado." : "salida."));
     abrirFirma(ev.id, ev.recepcion ? "Firma de entregado · trasladista" : "Firma de salida · trasladista", "Pásale el teléfono a " + n + ": firma que " + (ev.recepcion ? "entregó" : "se lleva") + " " + nombreVeh(ev) + " " + (ev.serie || ev.vin || "") + (ev.recepcion ? " en " + ev.sucursal : " de " + ev.sucursal) + ".", { como:"trasladista", luego:luego }); return true; };
   D.addEventListener("click", function(e){ var b = e.target.closest && e.target.closest("#witt-caseta-app [data-firmar-tras]"); if(!b) return;
     var ev = cargar().eventos.filter(function(x){ return x.id === b.getAttribute("data-firmar-tras"); })[0]; if(!firmaTrasladista(ev)) avisa("El trasladista ya firmó.", true); });
@@ -31518,6 +31524,10 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
     pend = { u:u, km:"", gas:null, nota:"", condicion:null, danos:"", fotos:{}, fotosUrl:{}, fotosDano:[], fotosDanoUrl:[] }; vered = null;
     son("beep"); vibra(15);
     if(!app.classList.contains("show")) abrir("caseta"); else irA("caseta");
+    // 12-dic: al escanear, la caseta dice qué hacer
+    (async function(){ try{ var esSal = dir === "salida", pa = await DB.paseAbierto(u.vin, esSal ? "autorizado" : "fuera"); if(!pa && !u.enInventario) return;
+      habla(esSal ? (pa ? "Tiene pase: " + motivoTxt(pa.motivo).toLowerCase() + (pa.destino && !repite(motivoTxt(pa.motivo), pa.destino) ? " a " + pa.destino : "") + ". Revisa la unidad: kilometraje, gasolina, cómo está y las cuatro fotos." : "Atención: esta unidad no tiene pase de salida.")
+        : (pa && pa.motivo === "traslado" && pa.sucursal !== miSuc() ? "Recepción de traslado desde " + pa.sucursal + ". Revisa la unidad y regístrala." : "Entrada. Revisa la unidad y regístrala."), 300); }catch(e){} })();
   };
 
   /* ------------------------------------------------------------------ 6. PANTALLA CASETA */
@@ -31541,7 +31551,8 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
   var pintarCaseta = async function(){
     var s = $("#wcs-p-caseta"), suc = miSuc(), d = await DB.listar();
     var h = pendientesHTML() + '<div class="wcs-dir"><button type="button" data-dir="salida" class="' + (dir === "salida" ? "on" : "") + '">' + SVG.salida + 'SALIDA</button>' +
-      '<button type="button" data-dir="entrada" class="entrada ' + (dir === "entrada" ? "on" : "") + '">' + SVG.entrada + 'ENTRADA</button></div>';
+      '<button type="button" data-dir="entrada" class="entrada ' + (dir === "entrada" ? "on" : "") + '">' + SVG.entrada + 'ENTRADA</button></div>' +
+      '<button type="button" class="wcs-btn ancho" id="wcs-voz" style="margin:6px 0">' + (vozOn() ? "🔊 La app te habla · tocar para callarla" : "🔇 Voz apagada · tocar para que hable") + '</button>';
     if(vered){
       h += '<div class="wcs-vered ' + vered.tipo + '"><b>' + esc(vered.tit) + '</b><span>' + vered.sub + '</span></div>' +
         '<div class="wcs-acciones"><button type="button" class="wcs-btn pri grande ancho" id="wcs-otra">' + SVG.scan + ' Escanear otra unidad</button></div>';
@@ -31595,6 +31606,7 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
       h += colaListaHTML();
     }
     s.innerHTML = h;
+    var bVoz = $("#wcs-voz", s); if(bVoz) bVoz.addEventListener("click", function(){ var on = !vozOn(); ls("witt-caseta-voz", on ? "1" : "0"); pintarCaseta(); if(on) habla("Listo, la app te va a hablar."); });
     $$("[data-dir]", s).forEach(function(b){ b.addEventListener("click", function(){ dir = b.getAttribute("data-dir"); ls("witt-caseta-dir", dir); vered = null; pintarCaseta(); }); });
     $$("[data-ir]", s).forEach(function(b){ b.addEventListener("click", function(){ irA(b.getAttribute("data-ir")); }); });
     var q = function(id){ return $(id, s); };
@@ -31665,7 +31677,7 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
       son("playErrorSound"); vibra([40, 40, 40]);
       if(!yaHecho){   // otro motivo (sesión vencida, otra caseta, dato faltante): se conserva lo capturado (estado, fotos, daño) para corregir y reintentar
         if(r.motivo === "ES_UNIDAD"){ pend.clase = "unidad"; pend.area = ""; }   // es una unidad de SIA: se registra como unidad (con estado y fotos)
-        pend.errorServidor = r.error || "El servidor no lo aceptó."; avisa("No se registró: " + pend.errorServidor, true); pintarCaseta(); return;
+        pend.errorServidor = r.error || "El servidor no lo aceptó."; avisa("No se registró: " + pend.errorServidor, true); habla("No se registró. " + pend.errorServidor, 300); pintarCaseta(); return;
       }
       vered = { tipo:"warn", tit:r.motivo === "YA_ENTRO" ? "YA ESTABA ADENTRO" : "YA HABÍA SALIDO", sub:quien + "<br><b>" + esc(r.error || "") + "</b><br>No se registró dos veces. Si de verdad es otro movimiento, revisa SALIDA / ENTRADA y vuelve a escanear." };
       pend = null; pintarCaseta(); return;
@@ -31691,12 +31703,14 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
     else if(dir === "salida"){
       if(r.ok){ var esTr = r.pase.motivo === "traslado";
         vered = { tipo:"ok", tit:"SALIDA AUTORIZADA", sub:quien + "<br>" + esc(motivoTxt(r.pase.motivo)) + (r.pase.destino && !repite(motivoTxt(r.pase.motivo), r.pase.destino) ? " → " + esc(r.pase.destino) : "") + " · autorizó " + esc(r.pase.autorizado_por) + (esTr ? "<br><b>Pásale el teléfono a " + esc(r.pase.conductor || "el trasladista") + " para que firme de salida.</b>" : "") }; son("playSuccessSound"); vibra([20, 40, 20]);
-        if(esTr && r.evento){ var evS = Object.assign({ _conductor:r.pase.conductor }, r.evento); setTimeout(function(){ firmaTrasladista(evS); }, 1200); } }
+        if(esTr && r.evento){ var evS = Object.assign({ _conductor:r.pase.conductor }, r.evento); setTimeout(function(){ firmaTrasladista(evS, null, true); }, 1200); } }
       else { vered = { tipo:"bad", tit:"🚨 SIN AUTORIZACIÓN", sub:quien + "<br><b>No tiene pase de salida.</b> Quedó registrado como URGENTE: el encargado, los gerentes y tú deben firmar de enterado." }; alarma(); }
     } else {
       vered = { tipo:(r.evento && r.evento.revisar) ? "warn" : "ok", tit:r.evento && r.evento.recepcion ? "TRASLADO RECIBIDO" : (r.evento && r.evento.revisar) ? "ENTRADA REGISTRADA · POR REVISAR" : "ENTRADA REGISTRADA", sub:quien + (r.evento && r.evento.recepcion ? "<br>Llegó de " + esc(r.pase.sucursal) + ". <b>Firma de recibido y luego pásale el teléfono a " + esc(r.pase.conductor || "el trasladista") + " para que firme de entregado.</b> Después firma el EPCI de " + esc(miSuc()) + " (el Gerente de Ventas, si quiere)." : r.pase ? "<br>Regresó de " + esc(motivoTxt(r.pase.motivo)) + (r.pase.regreso && Date.parse(r.pase.regreso) < Date.parse(r.evento.at) ? " · llegó tarde" : " · a tiempo") : "<br>Sin pase previo: queda como entrada a " + esc(miSuc()) + (r.evento && r.evento.revisar ? "<br><b>No está en el inventario de SIA:</b> queda por revisar (EPCI y Gerente General)." : "")) };
       son("playSuccessSound"); vibra([20, 40, 20]);
     }
+    // 12-dic: la caseta dice en voz el resultado (sin la serie: solo lo que hay que hacer)
+    try{ if(vered){ var sv = String(vered.sub || ""), iBr = sv.indexOf("<br>"); habla(String(vered.tit || "").replace(/[🚨⏳]/g, "").toLowerCase() + ". " + (iBr >= 0 ? sv.slice(iBr + 4) : "").replace(/<br>/g, ". ").replace(/<[^>]+>/g, "").replace(/→/g, " a ").replace(/·/g, ","), 400); } }catch(e){}
     // 11-dic: en la recepción de un traslado firma el policía y, en su mismo teléfono, el trasladista (entregado)
     if(dir === "entrada" && r.evento && r.evento.recepcion && r.evento.firmas && !r.evento.firmas.vigilante){ var evR = Object.assign({ _conductor:r.pase && r.pase.conductor }, r.evento), sR = sesion();
       setTimeout(function(){ abrirFirma(evR.id, "Firma de recibido · policía", nombreVeh(evR) + " " + (evR.serie || evR.vin || "") + " llegó de " + (evR.origen || "") + ". Firmas como " + (sR ? sR.nombre : "") + " (Policía).", { luego:function(){ firmaTrasladista(evR); } }); }, 1200); }
@@ -31772,7 +31786,7 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
       q("#np-ok").addEventListener("click", async function(){
         var vin = normC(q("#np-vin").value), msg = q("#np-msg");
         if(vin.length < 4){ msg.className = "wcs-msg mal"; msg.textContent = "Falta el VIN o la serie."; return; }
-        var eS = reglaSIA(q("#np-motivo").value, vin); if(eS){ q("#np-sia").textContent = ""; msg.className = "wcs-msg mal"; msg.textContent = eS; son("playErrorSound"); vibra([40, 40, 40]); return; }
+        var eS = reglaSIA(q("#np-motivo").value, vin); if(eS){ q("#np-sia").textContent = ""; msg.className = "wcs-msg mal"; msg.textContent = eS; habla(eS); son("playErrorSound"); vibra([40, 40, 40]); return; }
         if(q("#np-motivo").value === "traslado" && !q("#np-cond").value.trim()){ msg.className = "wcs-msg mal"; msg.textContent = "Escribe el nombre del trasladista."; return; }
         var r = await DB.crearPase({ vin:vin, serie:q("#np-vin").value.trim().toUpperCase(), modelo:q("#np-modelo").value.trim(), color:q("#np-color").value.trim(), placas:q("#np-placas").value.trim().toUpperCase(), sucursal:q("#np-suc").value, motivo:q("#np-motivo").value,
           destino:q("#np-destino").value.trim(), conductor:q("#np-cond").value.trim(), trasladista_id:"", regreso:q("#np-regreso").value ? new Date(q("#np-regreso").value).toISOString() : null, nota:q("#np-nota").value.trim(), creado_por:miNombre() }, sesion());
@@ -32389,6 +32403,10 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
       '<div class="cue">' + evs.slice(0, 6).map(itemAviso).join("") + (evs.length > 6 ? '<p style="font-size:12px;color:#4a5752">… y ' + (evs.length - 6) + ' más.</p>' : "") + '</div>' +
       '<div class="acc"><button type="button" class="pri" data-al="firmar">✍️ Firmar de enterado' + (uno ? "" : " (el primero)") + '</button><button type="button" class="sec" data-al="luego">Recordármelo en 15 min</button></div></div>';
     alertaM.classList.add("show"); sonarSirena(urg, modo === "recordatorio" ? 3 : 40);
+    var s1 = sesion(), opcA = s1 && evs.every(function(x){ return esOpcional(x, s1.rol); });
+    habla(modo === "recordatorio" ? "Tienes " + evs.length + " movimiento" + (uno ? "" : "s") + " sin firmar. Firma de enterado para que deje de sonar."
+      : (urg ? "Atención, alerta urgente. " : "Atención. ") + (uno ? tituloAviso(evs[0]).toLowerCase() + ": " + vehVoz(evs[0]) + (evs[0].sucursal ? ", en " + evs[0].sucursal : "") + "." + (evs[0].alerta ? " " + evs[0].alerta + "." : "") : evs.length + " movimientos nuevos.") +
+        (opcA ? " Tu firma es opcional." : evs[0] && evs[0].recepcion ? " Te toca firmar de recibido." : " Te toca firmar de enterado."), 700);
     try{ $("[data-al=firmar]", alertaM).focus(); }catch(e){}
     // Si la app está en segundo plano, también aviso del sistema (mismo "tag" que el push: no se duplica)
     try{ if(D.hidden && avisosEstado() === "granted") navigator.serviceWorker.ready.then(function(reg){ reg.showNotification((urg ? "🚨 " : "🚗 ") + (uno ? tituloAviso(evs[0]) : evs.length + " movimientos por firmar"), { body:evs.map(function(e){ return (e.modelo || "Unidad") + " " + (e.serie || e.vin); }).join(" · ") + " — Toca para firmar.", tag:uno ? "salida-" + evs[0].id : "recordatorio", renotify:true, requireInteraction:true, vibrate:[500, 150, 500, 150, 900], icon:"icono-192.png", data:{ url:location.pathname + "?firmar=" + evs[0].id } }); }); }catch(e){}
@@ -32401,7 +32419,8 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
     abrirFirma(id, ev.recepcion ? "Firmar recibido" : "Firmar de enterado", nombreVeh(ev) + " " + (ev.serie || ev.vin || "") + " · " + (ev.tipo === "salida" ? "salida" : ev.tipo === "entrada" ? "entrada" : "salida sin pase") + " · " + fFecha(ev.at).replace(/\.$/, "") + ". Firmas como " + s.nombre + " (" + rolTxt(s.rol) + ").");
   };
   // 11-dic: alerta grande informativa (va a salir un traslado · carro entregado): solo "Entendido"
-  var mostrarAviso = function(ic, tit, sub, cuerpo, verde){
+  var mostrarAviso = function(ic, tit, sub, cuerpo, verde, voz){
+    habla(voz || (tit + ". " + sub), 700);
     alertaLista = []; alertaM.classList.remove("urg"); alertaM.classList.toggle("verde", !!verde);
     alertaM.innerHTML = '<div class="caja"><div class="cab"' + (verde ? ' style="background:#1f8f5f"' : "") + '><span class="ic">' + ic + '</span><div><b>' + esc(tit) + '</b><small>' + esc(sub) + '</small></div></div><div class="cue">' + cuerpo + '</div>' +
       '<div class="acc"><button type="button" class="pri" data-al="ok"' + (verde ? ' style="background:#1f8f5f"' : "") + '>Entendido</button></div></div>';
@@ -32413,12 +32432,14 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
   W.__wittCasetaPase = function(p){ var s = sesion(); if(!s || !p || p.motivo !== "traslado") return; if(!(s.rol === "vigilante" || s.rol === "gerente_ventas")) return;
     if(s.sucursal && s.sucursal !== p.sucursal) return; if(yaVisto("pase-" + p.id)) return;
     mostrarAviso("🚚", "VA A SALIR UN TRASLADO", s.rol === "vigilante" ? "Cuando llegue a la caseta: revísala, regístrala y pásale el teléfono al trasladista para que firme." : "Te llega para que estés enterado; tu firma es opcional.",
-      '<div class="it"><div class="v">' + esc(p.serie || p.vin || "") + '</div><p><b>' + esc([p.modelo, p.color].filter(Boolean).join(" · ") || "Unidad") + '</b> · ' + esc(p.sucursal || "") + ' → ' + esc(p.destino || "") + '</p><p>Lo lleva <b>' + esc(p.conductor || "—") + '</b> · autorizó ' + esc(p.autorizado_por || "") + '</p></div>'); };
+      '<div class="it"><div class="v">' + esc(p.serie || p.vin || "") + '</div><p><b>' + esc([p.modelo, p.color].filter(Boolean).join(" · ") || "Unidad") + '</b> · ' + esc(p.sucursal || "") + ' → ' + esc(p.destino || "") + '</p><p>Lo lleva <b>' + esc(p.conductor || "—") + '</b> · autorizó ' + esc(p.autorizado_por || "") + '</p></div>', false,
+      "Atención. Va a salir un traslado de " + (p.sucursal || "") + " a " + (p.destino || "") + ": " + vehVoz(p) + ". Lo lleva " + (p.conductor || "el trasladista") + "." + (s.rol === "vigilante" ? " Cuando llegue a la caseta, revísala, regístrala y pásale el teléfono al trasladista para que firme." : " Tu firma es opcional.")); };
   W.__wittCasetaEntregado = function(e){ var s = sesion(); if(!s || !e || !e.entregado_at) return;
     if(s.sucursal && s.sucursal !== e.sucursal && s.sucursal !== e.origen) return; if(yaVisto("ent-" + e.id)) return;
     var f = e.firmas || {}, quien = ["vigilante", "trasladista", "encargado", "gerente_ventas"].filter(function(k){ return f[k]; }).map(function(k){ return (k === "vigilante" ? "Policía" : k === "trasladista" ? "Trasladista" : k === "encargado" ? "EPCI" : "Gte. de Ventas") + " " + String(f[k].nombre || "").split(" ")[0]; }).join(" · ");
     mostrarAviso("✅", "CARRO ENTREGADO", "Traslado completo y firmado en " + (e.sucursal || ""),
-      '<div class="it"><div class="v">' + esc(e.serie || e.vin || "") + '</div><p><b>' + esc([e.modelo, e.color].filter(Boolean).join(" · ") || "Unidad") + '</b> · de ' + esc(e.origen || "") + ' a ' + esc(e.sucursal || "") + ' · ' + esc(fHora(e.entregado_at)) + '</p><p>Firmaron: ' + esc(quien) + '</p></div>', true); };
+      '<div class="it"><div class="v">' + esc(e.serie || e.vin || "") + '</div><p><b>' + esc([e.modelo, e.color].filter(Boolean).join(" · ") || "Unidad") + '</b> · de ' + esc(e.origen || "") + ' a ' + esc(e.sucursal || "") + ' · ' + esc(fHora(e.entregado_at)) + '</p><p>Firmaron: ' + esc(quien) + '</p></div>', true,
+      "Carro entregado. " + vehVoz(e) + " llegó de " + (e.origen || "") + " a " + (e.sucursal || "") + ". El traslado quedó completo y firmado."); };
   alertaM.addEventListener("click", function(e){ var b = e.target.closest && e.target.closest("[data-al]"); if(!b) return; if(b.getAttribute("data-al") === "ok"){ cerrarAlerta(); return; } var lista = alertaLista.slice();
     if(b.getAttribute("data-al") === "luego"){ lista.forEach(function(x){ pospuestos[x.id] = Date.now() + 15 * 60000; }); cerrarAlerta(); avisa("Te lo recuerdo en 15 minutos."); return; }
     cerrarAlerta(); if(lista[0]) firmarEvento(lista[0].id); });
