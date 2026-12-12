@@ -30794,11 +30794,11 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
   };
   // Regla del usuario 12-dic: venta (entrega) solo si en SIA ya está en 0 (facturada, hoja FNE); traslado, si es de cualquier inventario del grupo
   var siaDe = function(vin, d){ var invs = (d || cargar()).inventarios || {}, v = normC(vin), r = null;
-    for(var suc in invs){ ["fne", "nuevas"].forEach(function(t){ if(r && r.tipo === "fne") return; var i = invs[suc][t]; if(i && i.unidades.some(function(u){ return u.vin === v || normC(u.serie) === v; })) r = { tipo:t, sucursal:suc }; }); }
+    for(var suc in invs){ ["fne", "nuevas"].forEach(function(t){ if(r && r.tipo === "fne") return; var i = invs[suc][t]; if(i && i.unidades.some(function(u){ return u.vin === v || normC(u.serie) === v; })) r = { tipo:t, sucursal:suc, viejo:/^Puente SIA/.test(i.por || "") && Date.now() - Date.parse(i.fecha) > 24 * 3600000 }; }); }
     return r; };
   var reglaSIA = function(motivo, vin, d){ if(!Object.keys((d || cargar()).inventarios || {}).length) return "";   // sin inventarios en este teléfono: decide el servidor
     var s = siaDe(vin, d);
-    if(motivo === "entrega"){ if(!s) return "Esta unidad no está en el inventario de SIA del grupo: no se puede entregar."; if(s.tipo !== "fne") return "En SIA esta unidad todavía no está en 0 (sigue en existencia en " + s.sucursal + ", no está facturada). Primero que se facture para poder entregarla."; }
+    if(motivo === "entrega"){ if(!s) return "Esta unidad no está en el inventario de SIA del grupo: no se puede entregar."; if(s.tipo === "fne" && s.viejo) return "SIA no se ha actualizado en más de 24 horas (puente SIA): no se puede confirmar que la unidad esté en 0. Avisa a sistemas."; if(s.tipo !== "fne") return "En SIA esta unidad todavía no está en 0 (sigue en existencia en " + s.sucursal + ", no está facturada). Primero que se facture para poder entregarla."; }
     if(motivo === "traslado" && !s) return "Esta unidad no está en el inventario de SIA de ninguna agencia del grupo: no se puede trasladar.";
     return ""; };
   var unidadSIA = function(d, vin){
@@ -30850,7 +30850,8 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
     if(recargando) return recargando;
     recargando = (async function(){
       var c = sbGet();
-      var rs = await Promise.all([c.from("caseta_pases").select("*").order("created_at", { ascending:false }).limit(1000), c.from("caseta_eventos").select("*").order("at", { ascending:false }).limit(2000), c.from("caseta_inventarios").select("*"), c.from("perfiles").select("id,correo,nombre,rol,sucursal,activo")]);
+      var rs = await Promise.all([c.from("caseta_pases").select("*").order("created_at", { ascending:false }).limit(1000), c.from("caseta_eventos").select("*").order("at", { ascending:false }).limit(2000), c.from("caseta_inventarios").select("*"), c.from("perfiles").select("id,correo,nombre,rol,sucursal,activo"), c.from("caseta_puente_estado").select("*")]);
+      if(rs[4] && !rs[4].error) CACHE.puente = rs[4].data || [];   // 12-dic: estado del puente SIA (por agencia)
       if(!rs[0].error) CACHE.pases = rs[0].data || [];
       if(!rs[1].error) CACHE.eventos = rs[1].data || [];
       if(!rs[2].error){ CACHE.inventarios = {}; (rs[2].data || []).forEach(function(r){ (CACHE.inventarios[r.sucursal] = CACHE.inventarios[r.sucursal] || {})[r.tipo] = { unidades:r.unidades || [], n:r.n, fecha:r.fecha, semana:r.semana, por:r.por }; }); }
@@ -30865,7 +30866,7 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
   var escuchar = function(){
     if(canal) return;
     try{ canal = sbGet().channel("witt-caseta-vivo");
-      ["caseta_pases", "caseta_eventos", "caseta_inventarios", "perfiles"].forEach(function(t){ canal.on("postgres_changes", { event:"*", schema:"public", table:t }, function(pl){ clearTimeout(escuchar._t); escuchar._t = setTimeout(function(){ recargar().then(cambio, cambio); }, 250);
+      ["caseta_pases", "caseta_eventos", "caseta_inventarios", "perfiles", "caseta_puente_estado"].forEach(function(t){ canal.on("postgres_changes", { event:"*", schema:"public", table:t }, function(pl){ clearTimeout(escuchar._t); escuchar._t = setTimeout(function(){ recargar().then(cambio, cambio); }, 250);
         // Salida nueva: alerta fuerte a quien le toca firmar (después de recargar, para tener su pase)
         if(t === "caseta_eventos" && pl && pl.new && (pl.eventType === "INSERT" || (pl.eventType === "UPDATE" && pl.new.cierre_at && Date.now() - Date.parse(pl.new.cierre_at) < 5 * 60000 && !(W.__wcsCierreVisto = W.__wcsCierreVisto || {})[pl.new.id] && (W.__wcsCierreVisto[pl.new.id] = 1)))){ var nv = pl.new; setTimeout(function(){ try{ W.__wittCasetaNuevo && W.__wittCasetaNuevo(nv); }catch(e){} }, 900); }
         // 11-dic: pase de traslado nuevo (policía y Gerente de Ventas) y carro entregado (todos): alerta grande
@@ -32084,6 +32085,13 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
       ["nuevas", "fne"].forEach(function(t){ var vis = {}; out[t] = out[t].filter(function(u){ if(vis[u.vin]) return false; vis[u.vin] = 1; return true; }); });
       out.hojas = hojas; ok(out); }catch(e){ no(e); } };
     fr.readAsArrayBuffer(file); }); };
+  // 12-dic: puente SIA → cada hora baja de SIA el inventario de nuevas y las FNE de las 4 razones sociales y lo sube solo
+  var hace = function(iso){ var m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? "hace un momento" : m < 60 ? "hace " + m + " min" : m < 1440 ? "hace " + Math.round(m / 60) + " h" : "hace " + Math.round(m / 1440) + " días"; };
+  var puenteHTML = function(d){ var p = (d && d.puente) || []; if(!p.length) return "";
+    var viejo = function(x){ return Date.now() - Date.parse(x.at) > 2 * 3600000; }, mal = p.filter(function(x){ return !x.ok || viejo(x); });
+    return '<div class="wcs-box" style="border:2px solid ' + (mal.length ? "var(--g-warn,#d97706)" : "var(--g-accent)") + ';"><h2>' + (mal.length ? "⚠ Puente SIA con pendientes" : "🔄 SIA se actualiza solo cada hora") + '</h2>' +
+      p.map(function(x){ return '<p><b>' + esc(x.agencia) + '</b>: ' + (x.ok ? "✔ " + (x.nuevas == null ? "" : x.nuevas + " nuevas · ") + (x.fne == null ? "" : x.fne + " FNE · ") : "✖ " + esc(x.detalle || "falló") + " · última vez bien: ") + hace(x.at) + (x.ok && viejo(x) ? " (no se ha actualizado)" : "") + '</p>'; }).join("") +
+      (mal.length ? '<p class="wcs-msg mal">Mientras tanto, la app revisa con el último inventario que sí se subió.</p>' : "") + '</div>'; };
   var pintarInventario = async function(){
     var s = $("#wcs-p-inventario"), d = await DB.listar(), invs = d.inventarios || {}, sem = semanaDe(new Date()), mia = miSuc(), ses = sesion() || {};
     var tot = { nuevas:0, fne:0 }, filas = SUCURSALES.map(function(suc){ var i = invs[suc] || {}, n = i.nuevas, f = i.fne, ok = n && n.semana === sem && f && f.semana === sem; if(n) tot.nuevas += n.n; if(f) tot.fne += f.n;
@@ -32097,6 +32105,7 @@ $("#orph-close")?.addEventListener("click", ()=> $("#modal-orphans").classList.r
     var selSuc = elige ? '<div class="wcs-form" style="margin-bottom:10px;"><label class="ancho">¿De qué agencia es el inventario?<select id="inv-suc"><option value="">Elegir agencia…</option>' + SUCURSALES.map(function(x){ return '<option' + (x === mia ? " selected" : "") + '>' + x + '</option>'; }).join("") + '</select></label></div>' : "";
     var cargadas = SUCURSALES.filter(function(suc){ var i = invs[suc] || {}; return i.nuevas && i.nuevas.semana === sem && i.fne && i.fne.semana === sem; }).length;
     s.innerHTML = heroHTML({ tit:"Inventario de SIA", sub:"Semana " + sem.split("-S")[1] + " · todas las agencias el mismo día", big:cargadas, de:SUCURSALES.length, label:"agencias ya cargaron", pct:cargadas * 100 / SUCURSALES.length, avance:"Carga de la semana", pills:[{ n:tot.nuevas, txt:"nuevas en el grupo" }, { n:tot.fne, txt:"FNE" }, { n:SUCURSALES.length - cargadas, txt:"faltan", tono:SUCURSALES.length - cargadas ? "warn" : "" }] }) +
+      puenteHTML(d) +
       '<div class="wcs-box"><h2>Inventario completo del grupo</h2><p>Cada EPCI carga <b>una vez a la semana, todos el mismo día</b>, los dos reportes de SIA de su sucursal: <b>unidades nuevas</b> y <b>FNE</b>. Con eso el tablero y las alertas saben de qué sucursal es cada unidad.</p>' +
       '<div class="wcs-tiles" style="margin-top:12px;"><div class="wcs-tile acc"><small>Unidades nuevas (grupo)</small><b>' + tot.nuevas + '</b></div><div class="wcs-tile"><small>FNE (grupo)</small><b>' + tot.fne + '</b></div></div>' +
       '<div class="wcs-acciones"><button type="button" class="wcs-btn ancho" id="inv-xlsx-mia"' + (mia && invs[mia] ? "" : " disabled") + '>📥 Descargar Excel de ' + esc(mia || "mi sucursal") + ' (dónde está y quién lo registró)</button>' +
